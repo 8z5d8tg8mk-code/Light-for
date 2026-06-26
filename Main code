@@ -1,0 +1,63 @@
+"""
+Telegram Channel Copier - Bot Version
+"""
+import asyncio
+import os
+import sys
+import tempfile
+import logging
+from telethon import TelegramClient, events
+from telethon.errors import FloodWaitError, ChatWriteForbiddenError
+
+# --- البيانات الخاصة بك ---
+API_ID = 35430042                                         
+API_HASH = "8fc76b05e2ec1f36b18abd6149f41eec"             
+BOT_TOKEN = "هنا_حط_توكن_بوتك_الخاص" # <--- امسح الكلام العربي وحط توكن بوتك اللي من BotFather
+
+SOURCE_CHANNEL = -1003676242503
+DEST_CHANNEL   = -1004464592307
+DELAY_BETWEEN_MESSAGES = 2.0
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger(__name__)
+
+async def send_with_retry(client, dest, **kwargs):
+    while True:
+        try:
+            return await client.send_message(dest, **kwargs)
+        except FloodWaitError as e:
+            log.warning(f"Flood wait — sleeping {e.seconds} seconds…")
+            await asyncio.sleep(e.seconds + 1)
+
+async def copy_message(client, msg, dest_entity):
+    text = msg.text or msg.message or ""
+    if msg.media:
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            path = tmp.name
+        try:
+            await client.download_media(msg, file=path)
+            await send_with_retry(client, dest_entity, file=path, caption=text)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        return
+    if text:
+        await send_with_retry(client, dest_entity, message=text)
+
+async def start_forward():
+    # التشغيل كـ بوت رسمي باستخدام التوكن
+    client = TelegramClient('bot_session', API_ID, API_HASH)
+    await client.start(bot_token=BOT_TOKEN)
+    
+    log.info("جاري بدء النقل من البوت الخاص بك...")
+    async for msg in client.iter_messages(SOURCE_CHANNEL, reverse=True):
+        if msg.action is not None:
+            continue
+        try:
+            await copy_message(client, msg, DEST_CHANNEL)
+            await asyncio.sleep(DELAY_BETWEEN_MESSAGES)
+        except Exception as e:
+            log.error(f"خطأ: {e}")
+
+if __name__ == "__main__":
+    asyncio.run(start_forward())
